@@ -6,6 +6,7 @@ const { pool, query } = require('./db');
 const { authenticate, requireRole } = require('./middleware_auth');
 const svc = require('./assessment_service');
 const grading = require('./grading');
+const schedule = require('./schedule');
 
 const router = express.Router();
 router.use(authenticate, requireRole('student'));
@@ -147,7 +148,7 @@ router.get('/assessments', handle(async (req, res) => {
   const stu = (await query('SELECT attendance_pct FROM users WHERE id = $1', [req.user.id])).rows[0];
   const r = await query(
     `SELECT a.id, a.title, a.description, a.duration_minutes, a.questions_per_attempt,
-            a.min_attendance_pct, t.id AS attempt_id, t.status AS attempt_status,
+            a.min_attendance_pct, a.starts_at, a.ends_at, t.id AS attempt_id, t.status AS attempt_status,
             t.score, t.max_score
      FROM assessments a
      JOIN assignments s ON s.assessment_id = a.id AND s.student_id = $1
@@ -159,7 +160,7 @@ router.get('/assessments', handle(async (req, res) => {
       id: a.id, title: a.title, description: a.description,
       durationMinutes: a.duration_minutes, questionsPerAttempt: a.questions_per_attempt,
       minAttendancePct: Number(a.min_attendance_pct),
-      eligible: svc.isEligible(stu, a),
+      eligible: svc.isEligible(stu, a), startsAt: a.starts_at, endsAt: a.ends_at, window: schedule.windowState(a),
       attemptId: a.attempt_id, attemptStatus: a.attempt_status || 'not_started',
       score: a.score === null ? null : Number(a.score),
       maxScore: a.max_score === null ? null : Number(a.max_score),
@@ -178,6 +179,9 @@ router.post('/assessments/:id/start', handle(async (req, res) => {
     if (!a) throw new HttpError(404, 'Assessment not found or not assigned to you');
 
     const stu = (await c.query('SELECT attendance_pct FROM users WHERE id = $1', [studentId])).rows[0];
+    const win = schedule.windowState(a);
+    if (win === 'upcoming') throw new HttpError(403, `This assessment opens at ${new Date(a.starts_at).toISOString()}`);
+    if (win === 'closed') throw new HttpError(403, 'This assessment is closed');
     if (!svc.isEligible(stu, a)) {
       throw new HttpError(403, `Not eligible: attendance ${Number(stu.attendance_pct)}% is below the required ${Number(a.min_attendance_pct)}%`);
     }
@@ -194,7 +198,7 @@ router.post('/assessments/:id/start', handle(async (req, res) => {
     const ins = await c.query(
       `INSERT INTO attempts (assessment_id, student_id, question_ids, started_at, deadline_at)
        VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [a.id, studentId, picked, started, svc.computeDeadline(started, a.duration_minutes)]);
+      [a.id, studentId, picked, started, schedule.capDeadline(svc.computeDeadline(started, a.duration_minutes), a.ends_at)]);
     return ins.rows[0].id;
   }).catch((err) => {
     // Two simultaneous starts: the UNIQUE (assessment_id, student_id) constraint rejects the loser.
@@ -323,6 +327,26 @@ router.get('/performance', handle(async (req, res) => {
   const avg = attempts.length
     ? Math.round((attempts.reduce((n, a) => n + a.percentage, 0) / attempts.length) * 100) / 100 : 0;
   res.json({ attempts, summary: { count: attempts.length, averagePct: avg } });
+}));
+
+// GET /api/student/assessments/:id - what the student sees on the instructions page before starting
+router.get('/assessments/:id', handle(async (req, res) => {
+  const r = await query(
+    `SELECT a.* FROM assessments a JOIN assignments s ON s.assessment_id = a.id
+     WHERE a.id = $1 AND s.student_id = $2 AND a.is_published`, [req.params.id, req.user.id]);
+  const a = r.rows[0];
+  if (!a) throw new HttpError(404, 'Assessment not found or not assigned to you');
+  const stu = (await query('SELECT attendance_pct FROM users WHERE id = $1', [req.user.id])).rows[0];
+  const types = (await query('SELECT DISTINCT type FROM questions WHERE assessment_id = $1 ORDER BY type', [a.id])).rows.map((x) => x.type);
+  const att = (await query('SELECT id, status FROM attempts WHERE assessment_id = $1 AND student_id = $2', [a.id, req.user.id])).rows[0];
+  res.json({
+    id: a.id, title: a.title, description: a.description, instructions: a.instructions || '',
+    durationMinutes: a.duration_minutes, questionsPerAttempt: a.questions_per_attempt,
+    negativeMarking: Number(a.negative_marking || 0), minAttendancePct: Number(a.min_attendance_pct),
+    startsAt: a.starts_at, endsAt: a.ends_at, window: schedule.windowState(a),
+    eligible: svc.isEligible(stu, a), questionTypes: types,
+    attemptId: att ? att.id : null, attemptStatus: att ? att.status : 'not_started',
+  });
 }));
 
 module.exports = router;

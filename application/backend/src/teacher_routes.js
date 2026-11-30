@@ -27,6 +27,7 @@ const handle = (fn) => async (req, res, next) => {
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...err.extra });
     if (err.code === '22P02') return res.status(400).json({ error: 'Invalid id format' });
+    if (err.code === '23514') return res.status(400).json({ error: 'End time must be after start time' });
     return next(err);
   }
 };
@@ -54,7 +55,7 @@ const assessmentView = (a) => ({
   id: a.id, title: a.title, description: a.description, durationMinutes: a.duration_minutes,
   questionsPerAttempt: a.questions_per_attempt, minAttendancePct: Number(a.min_attendance_pct),
   isPublished: a.is_published, createdAt: a.created_at,
-  negativeMarking: Number(a.negative_marking || 0), instructions: a.instructions || '', shuffleOptions: !!a.shuffle_options,
+  negativeMarking: Number(a.negative_marking || 0), instructions: a.instructions || '', shuffleOptions: !!a.shuffle_options, startsAt: a.starts_at, endsAt: a.ends_at,
 });
 
 // ---------- Assessments ----------
@@ -67,6 +68,8 @@ const assessmentSchema = z.object({
   negativeMarking: z.number().min(0).max(100).default(0),
   instructions: z.string().max(10000).default(''),
   shuffleOptions: z.boolean().default(false),
+  startsAt: z.string().datetime({ offset: true }).nullable().optional(),
+  endsAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 
 router.post('/assessments', handle(async (req, res) => {
@@ -75,8 +78,8 @@ router.post('/assessments', handle(async (req, res) => {
     `INSERT INTO assessments (teacher_id, title, description, duration_minutes, questions_per_attempt, min_attendance_pct)
      VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
     [req.user.id, d.title, d.description, d.durationMinutes, d.questionsPerAttempt, d.minAttendancePct]);
-  await query('UPDATE assessments SET negative_marking=$1, instructions=$2, shuffle_options=$3 WHERE id=$4', [d.negativeMarking, d.instructions, d.shuffleOptions, r.rows[0].id]);
-  Object.assign(r.rows[0], { negative_marking: d.negativeMarking, instructions: d.instructions, shuffle_options: d.shuffleOptions });
+  await query('UPDATE assessments SET negative_marking=$1, instructions=$2, shuffle_options=$3, starts_at=$5, ends_at=$6 WHERE id=$4', [d.negativeMarking, d.instructions, d.shuffleOptions, r.rows[0].id, d.startsAt || null, d.endsAt || null]);
+  Object.assign(r.rows[0], { negative_marking: d.negativeMarking, instructions: d.instructions, shuffle_options: d.shuffleOptions, starts_at: d.startsAt || null, ends_at: d.endsAt || null });
   res.status(201).json({ assessment: assessmentView(r.rows[0]) });
 }));
 
@@ -106,8 +109,8 @@ router.put('/assessments/:id', handle(async (req, res) => {
     `UPDATE assessments SET title=$1, description=$2, duration_minutes=$3, questions_per_attempt=$4, min_attendance_pct=$5
      WHERE id=$6 RETURNING *`,
     [d.title, d.description, d.durationMinutes, d.questionsPerAttempt, d.minAttendancePct, req.params.id]);
-  await query('UPDATE assessments SET negative_marking=$1, instructions=$2, shuffle_options=$3 WHERE id=$4', [d.negativeMarking, d.instructions, d.shuffleOptions, r.rows[0].id]);
-  Object.assign(r.rows[0], { negative_marking: d.negativeMarking, instructions: d.instructions, shuffle_options: d.shuffleOptions });
+  await query('UPDATE assessments SET negative_marking=$1, instructions=$2, shuffle_options=$3, starts_at=$5, ends_at=$6 WHERE id=$4', [d.negativeMarking, d.instructions, d.shuffleOptions, r.rows[0].id, d.startsAt || null, d.endsAt || null]);
+  Object.assign(r.rows[0], { negative_marking: d.negativeMarking, instructions: d.instructions, shuffle_options: d.shuffleOptions, starts_at: d.startsAt || null, ends_at: d.endsAt || null });
   res.json({ assessment: assessmentView(r.rows[0]) });
 }));
 
