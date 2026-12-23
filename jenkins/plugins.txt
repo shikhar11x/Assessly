@@ -1,8 +1,0 @@
-workflow-aggregator
-git
-github
-credentials-binding
-junit
-timestamper
-configuration-as-code
-pipeline-stage-view
