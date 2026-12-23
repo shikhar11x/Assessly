@@ -46,6 +46,7 @@ class AppShell extends StatelessWidget {
       items: role == AppRole.faculty ? _facultyItems : _studentItems,
       workspace: role == AppRole.faculty ? 'Faculty workspace' : 'Student workspace',
       userName: name,
+      roleLabel: role == AppRole.faculty ? 'Faculty' : 'Student',
     );
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth >= wideBreakpoint) {

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'app_spacing.dart';
 
-/// Light: warm neutral with charcoal primary. Dark: GitHub-style grey. Green is only an accent.
+/// Light: lavender canvas, white cards, indigo accent. Dark: GitHub-style grey with a lighter indigo.
 class AppTheme {
   static const String fontFamily = 'Inter';
 
@@ -12,23 +12,22 @@ class AppTheme {
   static ThemeData _build(Brightness b) {
     final isDark = b == Brightness.dark;
     final c = isDark ? AppColors.dark : AppColors.light;
-    final primary = isDark ? const Color(0xFFE6EDF3) : const Color(0xFF292524);
     final onPrimary = isDark ? const Color(0xFF0D1117) : const Color(0xFFFFFFFF);
 
-    final scheme = ColorScheme.fromSeed(seedColor: c.success, brightness: b).copyWith(
-      primary: primary,
+    final scheme = ColorScheme.fromSeed(seedColor: c.primary, brightness: b).copyWith(
+      primary: c.primary,
       onPrimary: onPrimary,
       secondary: c.textSecondary,
       tertiary: c.success,
-      onTertiary: isDark ? const Color(0xFF0D1117) : const Color(0xFFFFFFFF),
+      onTertiary: onPrimary,
       surface: c.surface,
       onSurface: c.text,
       onSurfaceVariant: c.textSecondary,
       outline: c.border,
       outlineVariant: c.border,
       error: c.danger,
-      primaryContainer: c.secondarySurface,
-      onPrimaryContainer: c.text,
+      primaryContainer: c.primarySoft,
+      onPrimaryContainer: c.primary,
       secondaryContainer: c.secondarySurface,
       onSecondaryContainer: c.text,
       tertiaryContainer: c.success.withValues(alpha: 0.15),
@@ -52,7 +51,7 @@ class AppTheme {
       scaffoldBackgroundColor: c.canvas,
       extensions: [c],
       textTheme: TextTheme(
-        headlineMedium: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: c.text),
+        headlineMedium: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: c.text),
         headlineSmall: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: c.text),
         titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.text),
         titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.text),
@@ -68,6 +67,13 @@ class AppTheme {
         elevation: 0,
         centerTitle: false,
         toolbarHeight: AppSpacing.navbarHeight,
+        titleTextStyle: TextStyle(fontFamily: fontFamily, fontSize: 18, fontWeight: FontWeight.w600, color: c.text),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: c.primary,
+        unselectedLabelColor: c.textSecondary,
+        indicatorColor: c.primary,
+        dividerColor: c.border,
       ),
       cardTheme: CardThemeData(
         elevation: 0,
@@ -75,7 +81,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: c.border),
         ),
       ),
@@ -85,7 +91,7 @@ class AppTheme {
           shape: controlShape,
           minimumSize: const Size(64, AppSpacing.buttonHeight),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -107,7 +113,7 @@ class AppTheme {
         enabledBorder: inputBorder,
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.controlRadius),
-          borderSide: BorderSide(color: primary, width: 1.5),
+          borderSide: BorderSide(color: c.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.controlRadius),
@@ -118,7 +124,7 @@ class AppTheme {
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: c.border),
         ),
       ),
@@ -128,5 +134,6 @@ class AppTheme {
 }
 
 extension AppColorsContext on BuildContext {
-  AppColors get colors => Theme.of(this).extension<AppColors>() ?? (Theme.of(this).brightness == Brightness.dark ? AppColors.dark : AppColors.light);
+  AppColors get colors =>
+      Theme.of(this).extension<AppColors>() ?? (Theme.of(this).brightness == Brightness.dark ? AppColors.dark : AppColors.light);
 }
