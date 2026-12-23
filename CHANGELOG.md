@@ -62,3 +62,5 @@
 
 - Phase 2g-4c-1: assessment start/end window enforced on the server, deadline capped at window end, student instructions endpoint.
 
+- UI U1: indigo light/dark design system, brand config, Inter font, redesigned sidebar, reusable widgets.
+
