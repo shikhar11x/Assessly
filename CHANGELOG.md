@@ -64,3 +64,5 @@
 
 - UI U1: indigo light/dark design system, brand config, Inter font, redesigned sidebar, reusable widgets.
 
+- UI U1: indigo light/dark design system, brand config, Inter font, redesigned sidebar, reusable widgets.
+
