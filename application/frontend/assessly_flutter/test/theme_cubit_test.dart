@@ -24,8 +24,8 @@ void main() {
   });
 
   test('themes use the design-system colours', () {
-    expect(AppTheme.light().scaffoldBackgroundColor, const Color(0xFFFAFAF9));
+    expect(AppTheme.light().scaffoldBackgroundColor, const Color(0xFFF5F6FB));
     expect(AppTheme.dark().scaffoldBackgroundColor, const Color(0xFF0D1117));
-    expect(AppTheme.light().extension<AppColors>()!.success, const Color(0xFF16A34A));
+    expect(AppTheme.light().extension<AppColors>()!.success, const Color(0xFF059669));
   });
 }
