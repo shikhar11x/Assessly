@@ -7,11 +7,11 @@ enum AppRole { faculty, student }
 
 const _facultyItems = [
   NavItem(Icons.dashboard_outlined, 'Dashboard', enabled: true),
-  NavItem(Icons.assignment_outlined, 'Assessments'),
+  NavItem(Icons.assignment_outlined, 'Assessments', enabled: true),
   NavItem(Icons.library_books_outlined, 'Question Bank'),
   NavItem(Icons.code_rounded, 'Coding Tests'),
   NavItem(Icons.inbox_outlined, 'Submissions'),
-  NavItem(Icons.groups_outlined, 'Students & Batches'),
+  NavItem(Icons.groups_outlined, 'Students & Batches', enabled: true),
   NavItem(Icons.insights_outlined, 'Analytics'),
   NavItem(Icons.calendar_month_outlined, 'Calendar'),
   NavItem(Icons.notifications_none_rounded, 'Notifications'),
@@ -29,37 +29,60 @@ const _studentItems = [
 ];
 
 /// Scaffold with a permanent sidebar on wide screens (>= 900px) and a drawer on narrow ones.
-/// It takes the same appBar / body / floatingActionButton a Scaffold would.
+/// `selected` is the highlighted sidebar index; `onSelect` receives the tapped index.
 class AppShell extends StatelessWidget {
   final AppRole role;
   final PreferredSizeWidget? appBar;
   final Widget body;
   final Widget? floatingActionButton;
-  const AppShell({super.key, required this.role, this.appBar, required this.body, this.floatingActionButton});
+  final int selected;
+  final ValueChanged<int>? onSelect;
+  const AppShell({
+    super.key,
+    required this.role,
+    this.appBar,
+    required this.body,
+    this.floatingActionButton,
+    this.selected = 0,
+    this.onSelect,
+  });
 
   static const double wideBreakpoint = 900;
 
   @override
   Widget build(BuildContext context) {
     final name = context.read<AuthState>().user?.fullName ?? '';
-    final sidebar = AppSidebar(
-      items: role == AppRole.faculty ? _facultyItems : _studentItems,
-      workspace: role == AppRole.faculty ? 'Faculty workspace' : 'Student workspace',
-      userName: name,
-      roleLabel: role == AppRole.faculty ? 'Faculty' : 'Student',
-    );
+    final faculty = role == AppRole.faculty;
+
+    AppSidebar sidebar(ValueChanged<int>? tap) => AppSidebar(
+          items: faculty ? _facultyItems : _studentItems,
+          workspace: faculty ? 'Faculty workspace' : 'Student workspace',
+          userName: name,
+          roleLabel: faculty ? 'Faculty' : 'Student',
+          selected: selected,
+          onSelect: tap,
+        );
+
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth >= wideBreakpoint) {
         return Scaffold(
           body: Row(children: [
-            sidebar,
+            sidebar(onSelect),
             Expanded(child: Scaffold(appBar: appBar, body: body, floatingActionButton: floatingActionButton)),
           ]),
         );
       }
       return Scaffold(
         appBar: appBar,
-        drawer: Drawer(width: 240, child: sidebar),
+        drawer: Drawer(
+          width: 240,
+          child: sidebar(onSelect == null
+              ? null
+              : (i) {
+                  Navigator.of(context).pop(); // close the drawer first
+                  onSelect!(i);
+                }),
+        ),
         body: body,
         floatingActionButton: floatingActionButton,
       );

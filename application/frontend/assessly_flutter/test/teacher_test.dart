@@ -41,9 +41,9 @@ void main() {
   testWidgets('dashboard lists assessments with badges and stats', (t) async {
     _bigScreen(t);
     await t.pumpWidget(_wrap(
-        MockClient((_) async => _json({'assessments': [_assessment(published: true)]})), const TeacherHome()));
+        MockClient((_) async => _json({'assessments': [_assessment(published: true)]})), const TeacherHome(initialPage: 1)));
     await t.pumpAndSettle();
-    expect(find.text('Welcome, Tina Teacher'), findsOneWidget);
+    expect(find.text('Your assessments'), findsOneWidget);
     expect(find.text('DevOps Quiz'), findsOneWidget);
     expect(find.text('Published'), findsWidgets);
     expect(find.textContaining('3 assigned'), findsOneWidget);
@@ -51,7 +51,7 @@ void main() {
 
   testWidgets('empty state is shown when there are no assessments', (t) async {
     _bigScreen(t);
-    await t.pumpWidget(_wrap(MockClient((_) async => _json({'assessments': []})), const TeacherHome()));
+    await t.pumpWidget(_wrap(MockClient((_) async => _json({'assessments': []})), const TeacherHome(initialPage: 1)));
     await t.pumpAndSettle();
     expect(find.textContaining('No assessments yet'), findsOneWidget);
   });
@@ -63,7 +63,7 @@ void main() {
       log.add(req);
       if (req.method == 'POST') return _json({'assessment': _assessment()}, 201);
       return _json({'assessments': []});
-    }), const TeacherHome()));
+    }), const TeacherHome(initialPage: 1)));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('new-assessment')));
     await t.pumpAndSettle();

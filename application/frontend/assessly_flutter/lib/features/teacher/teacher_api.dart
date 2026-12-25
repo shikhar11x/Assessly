@@ -38,5 +38,13 @@ class TeacherApi {
   Future<List<Map<String, dynamic>>> submissions(String id) async =>
       _list(await api.get('/api/teacher/assessments/$id/submissions'), 'submissions');
 
+  Future<Map<String, dynamic>> dashboard(String? batchId) =>
+      api.get(batchId == null ? '/api/teacher/dashboard' : '/api/teacher/dashboard?batchId=$batchId');
+
+  Future<List<Map<String, dynamic>>> classes() async => _list(await api.get('/api/teacher/classes'), 'classes');
+
+  Future<List<Map<String, dynamic>>> classStudents(String id) async =>
+      _list(await api.get('/api/teacher/classes/$id/students'), 'students');
+
   Future<Map<String, dynamic>> analytics(String id) => api.get('/api/teacher/assessments/$id/analytics');
 }

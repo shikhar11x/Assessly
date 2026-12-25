@@ -213,6 +213,7 @@ class _QuestionDialogState extends State<_QuestionDialog> {
   String _type = 'mcq';
   final _prompt = TextEditingController();
   final _marks = TextEditingController(text: '1');
+  final _topic = TextEditingController();
   final _starter = TextEditingController();
   final _opts = List.generate(4, (_) => TextEditingController());
   int _correct = 0;
@@ -223,6 +224,7 @@ class _QuestionDialogState extends State<_QuestionDialog> {
   void dispose() {
     _prompt.dispose();
     _marks.dispose();
+    _topic.dispose();
     _starter.dispose();
     for (final o in _opts) {
       o.dispose();
@@ -252,7 +254,7 @@ class _QuestionDialogState extends State<_QuestionDialog> {
       }
       if (opts.length < 2) return _fail('Give at least two options');
       if (correct == null) return _fail('The option marked correct is empty');
-      Navigator.pop(context, {'type': 'mcq', 'prompt': prompt, 'options': opts, 'correctOption': correct, 'marks': marks});
+      Navigator.pop(context, {'topic': _topic.text.trim(), 'type': 'mcq', 'prompt': prompt, 'options': opts, 'correctOption': correct, 'marks': marks});
       return;
     }
 
@@ -267,6 +269,7 @@ class _QuestionDialogState extends State<_QuestionDialog> {
     if (cases.isEmpty) return _fail('Add at least one test case with an expected output');
     if (!cases.any((c) => c['isSample'] == true)) return _fail('Mark at least one case as sample (used by Run)');
     Navigator.pop(context, {
+      'topic': _topic.text.trim(),
       'type': 'coding',
       'prompt': prompt,
       'starterCode': _starter.text,
@@ -353,6 +356,8 @@ class _QuestionDialogState extends State<_QuestionDialog> {
             TextField(key: const Key('q-prompt'), controller: _prompt, decoration: _d('Question'), minLines: 2, maxLines: 5),
             const SizedBox(height: 12),
             TextField(key: const Key('q-marks'), controller: _marks, decoration: _d('Marks'), keyboardType: TextInputType.number),
+            const SizedBox(height: 12),
+            TextField(key: const Key('q-topic'), controller: _topic, decoration: _d('Topic / concept (e.g. Algorithms)')),
             const SizedBox(height: 14),
             if (_type == 'mcq') _mcqFields(s) else _codingFields(s),
             if (_error != null)
