@@ -66,3 +66,5 @@
 
 - UI U1: indigo light/dark design system, brand config, Inter font, redesigned sidebar, reusable widgets.
 
+- UI U2: teacher dashboard (class selector, stats, score trend, weak topics, class comparison), Students & Batches page, selectable sidebar; question topic tags.
+
