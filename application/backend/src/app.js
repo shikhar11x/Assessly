@@ -9,6 +9,7 @@ const authRoutes = require('./auth_routes');
 const studentRoutes = require('./student_routes');
 const codingRoutes = require('./coding_routes');
 const teacherRoutes = require('./teacher_routes');
+const dashboardRoutes = require('./dashboard_routes');
 const adminRoutes = require('./admin_routes');
 
 /**
@@ -26,6 +27,7 @@ function createApp() {
 app.use('/api/student', studentRoutes);
 app.use('/api/student', codingRoutes);
 app.use('/api/teacher', teacherRoutes);
+app.use('/api/teacher', dashboardRoutes);
 app.use('/api/admin', adminRoutes);
 
   // Liveness endpoint: "is the process alive?" (used later by Kubernetes probes)

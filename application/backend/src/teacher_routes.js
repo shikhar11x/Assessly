@@ -232,7 +232,7 @@ router.get('/assessments/:id/questions', handle(async (req, res) => {
   res.json({
     questions: qs.map((q) => ({
       id: q.id, type: q.type, prompt: q.prompt, options: q.options, correctOption: q.correct_option,
-      correctOptions: q.correct_options, correctText: q.correct_text, correctNumber: q.correct_number === null ? null : Number(q.correct_number), tolerance: Number(q.tolerance), explanation: q.explanation,
+      correctOptions: q.correct_options, correctText: q.correct_text, correctNumber: q.correct_number === null ? null : Number(q.correct_number), tolerance: Number(q.tolerance), explanation: q.explanation, topic: q.topic,
       marks: q.marks, starterCode: q.starter_code,
       testCases: tcs.filter((t) => t.question_id === q.id)
         .map((t) => ({ id: t.id, input: t.input, expectedOutput: t.expected_output, isSample: t.is_sample })),
@@ -245,6 +245,7 @@ router.post('/assessments/:id/questions', handle(async (req, res) => {
   if (await hasAttempts(req.params.id)) throw new HttpError(409, 'Cannot change questions: students have already attempted this assessment');
   const d = parseBody(questionSchemaV2, req.body);
   const id = await inTx((c) => saveQuestionV2(c, req.params.id, d));
+  await query('UPDATE questions SET topic = $1 WHERE id = $2', [d.topic || null, id]);
   res.status(201).json({ id });
 }));
 
@@ -255,6 +256,7 @@ router.put('/assessments/:id/questions/:qid', handle(async (req, res) => {
   const exists = await query('SELECT 1 FROM questions WHERE id = $1 AND assessment_id = $2', [req.params.qid, req.params.id]);
   if (!exists.rows[0]) throw new HttpError(404, 'Question not found');
   await inTx((c) => saveQuestionV2(c, req.params.id, d, req.params.qid));
+  await query('UPDATE questions SET topic = $1 WHERE id = $2', [d.topic || null, req.params.qid]);
   res.json({ id: req.params.qid });
 }));
 

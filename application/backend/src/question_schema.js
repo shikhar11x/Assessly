@@ -3,7 +3,8 @@
 const { z } = require('zod');
 
 const base = { prompt: z.string().min(1).max(5000), marks: z.number().int().min(1).max(100).default(1),
-  explanation: z.string().max(2000).optional() };
+  explanation: z.string().max(2000).optional(),
+  topic: z.string().max(100).optional() };
 const options = z.array(z.string().min(1).max(500)).min(2).max(8);
 
 /** Validation for every question type the teacher can create. */
@@ -25,7 +26,7 @@ const questionSchemaV2 = z.discriminatedUnion('type', [
 
 /** Maps a validated question to the columns of the questions table. */
 function toRow(d) {
-  const row = { type: d.type, prompt: d.prompt, marks: d.marks, explanation: d.explanation || null,
+  const row = { type: d.type, prompt: d.prompt, marks: d.marks, explanation: d.explanation || null, topic: d.topic || null,
     options: null, correct_option: null, correct_options: null, correct_text: null,
     correct_number: null, tolerance: 0, starter_code: null };
   if (d.type === 'mcq') Object.assign(row, { options: JSON.stringify(d.options), correct_option: d.correctOption });
