@@ -3,7 +3,7 @@
 const express = require('express');
 const { query } = require('./db');
 const { authenticate, requireRole } = require('./middleware_auth');
-const { handle } = require('./student_routes').helpers;
+const { handle, HttpError } = require('./student_routes').helpers;
 
 const router = express.Router();
 router.use(authenticate, requireRole('teacher', 'admin'));
@@ -104,6 +104,21 @@ router.get('/classes/:id/students', handle(async (req, res) => {
       avgPct: s.submissions ? r1(s.avg_pct) : null,
     })),
   });
+}));
+
+// POST /api/teacher/assessments/:id/assign-class - body { batchId }: assigns every enrolled student
+router.post('/assessments/:id/assign-class', handle(async (req, res) => {
+  const batchId = req.body && req.body.batchId;
+  if (typeof batchId !== 'string') throw new HttpError(400, 'batchId is required');
+  const admin = req.user.role === 'admin';
+  const a = await query('SELECT 1 FROM assessments WHERE id = $1 AND (teacher_id = $2 OR $3::boolean)', [req.params.id, req.user.id, admin]);
+  if (!a.rows[0]) throw new HttpError(404, 'Assessment not found');
+  const b = await query('SELECT 1 FROM batches WHERE id = $1', [batchId]);
+  if (!b.rows[0]) throw new HttpError(404, 'Class not found');
+  const r = await query(
+    `INSERT INTO assignments (assessment_id, student_id)
+     SELECT $1, e.student_id FROM enrollments e WHERE e.batch_id = $2 ON CONFLICT DO NOTHING`, [req.params.id, batchId]);
+  res.json({ assigned: r.rowCount });
 }));
 
 module.exports = router;
