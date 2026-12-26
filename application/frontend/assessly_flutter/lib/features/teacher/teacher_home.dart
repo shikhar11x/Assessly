@@ -269,9 +269,8 @@ class _ClassesPageState extends State<_ClassesPage> {
                               const SizedBox(height: 2),
                               Text('${b['courseName']}', style: TextStyle(color: c.textSecondary, fontSize: 12)),
                               const SizedBox(height: AppSpacing.md),
-                              Row(children: [
+                              Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.xs, children: [
                                 AppBadge('${b['studentCount']} students'),
-                                const SizedBox(width: AppSpacing.sm),
                                 AppBadge('${b['submissions']} submissions'),
                               ]),
                               const SizedBox(height: AppSpacing.md),

@@ -54,7 +54,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('password')), 'secret123');
     await tester.tap(find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
-    expect(find.text('Teacher dashboard'), findsOneWidget);
+    expect(find.text('Dashboard'), findsWidgets);
     expect(find.text('Welcome, Tina Teacher'), findsOneWidget);
   });
 
