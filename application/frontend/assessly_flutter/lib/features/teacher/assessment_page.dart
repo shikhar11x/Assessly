@@ -405,6 +405,39 @@ class _StudentsTabState extends State<_StudentsTab> {
     }
   }
 
+  Future<void> _assignClass() async {
+    try {
+      final classes = await widget.api.classes();
+      if (!mounted) return;
+      if (classes.isEmpty) {
+        _snack(context, 'No classes yet. Ask an admin to create one.');
+        return;
+      }
+      final id = await showDialog<String>(
+        context: context,
+        builder: (d) => SimpleDialog(title: const Text('Assign a class'), children: [
+          for (final b in classes)
+            SimpleDialogOption(
+              key: Key('pick-class-${b['id']}'),
+              onPressed: () => Navigator.pop(d, b['id'] as String),
+              child: Text('${b['name']} - ${b['section']}  (${b['studentCount']} students)'),
+            ),
+        ]),
+      );
+      if (id == null || !mounted) return;
+      setState(() => _busy = true);
+      final r = await widget.api.assignClass(widget.id, id);
+      if (mounted) {
+        _snack(context, 'Assigned ${r['assigned']} new students');
+        _reload();
+      }
+    } on ApiException catch (e) {
+      if (mounted) _snack(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _assign() async {
     setState(() => _busy = true);
     try {
@@ -445,6 +478,12 @@ class _StudentsTabState extends State<_StudentsTab> {
                   onPressed: _busy ? null : _assign,
                   icon: const Icon(Icons.person_add_alt_1_rounded),
                   label: const Text('Assign all eligible'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('assign-class'),
+                  onPressed: _busy ? null : _assignClass,
+                  icon: const Icon(Icons.groups_outlined),
+                  label: const Text('Assign a class'),
                 ),
                 Text('${list.length} assigned', style: TextStyle(color: s.onSurfaceVariant)),
               ]),

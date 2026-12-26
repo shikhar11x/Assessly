@@ -29,6 +29,9 @@ class TeacherApi {
   Future<Map<String, dynamic>> importStudents(String csv) =>
       api.post('/api/teacher/students/import', {'csv': csv});
 
+  Future<Map<String, dynamic>> assignClass(String id, String batchId) =>
+      api.post('/api/teacher/assessments/$id/assign-class', {'batchId': batchId});
+
   Future<Map<String, dynamic>> assignAllEligible(String id) =>
       api.post('/api/teacher/assessments/$id/assign', {'allEligible': true});
 
