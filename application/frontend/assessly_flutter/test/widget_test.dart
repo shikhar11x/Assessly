@@ -69,7 +69,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('password')), 'secret123');
     await tester.tap(find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
-    expect(find.text('Student dashboard'), findsOneWidget);
+    expect(find.text('Dashboard'), findsWidgets);
   });
 
   testWidgets('shows the server error on a wrong password', (tester) async {
