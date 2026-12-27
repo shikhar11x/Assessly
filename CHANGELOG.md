@@ -70,3 +70,5 @@
 
 - UI U2: teacher dashboard (class selector, stats, trend, weak topics, class comparison), classes page, selectable sidebar, topic tags; assign-a-class; demo classes seed (B.Tech Sem 1/3/5, BCA).
 
+- UI U3a: student dashboard (stats, score trend, topic mastery, assessments).
+
