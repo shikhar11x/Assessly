@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
+import '../../core/widgets/app_widgets.dart';
 import 'code_panel.dart';
 import 'exam_api.dart';
 import 'result_page.dart';
@@ -17,6 +18,8 @@ class ExamQuestion {
   final List<Map<String, String>> samples;
   final String starter;
   int? selected;
+  List<int> multi;
+  String text;
   String? code;
   bool marked;
 
@@ -29,9 +32,11 @@ class ExamQuestion {
     required this.samples,
     this.starter = '',
     this.selected,
+    List<int>? multi,
+    this.text = '',
     this.code,
     this.marked = false,
-  });
+  }) : multi = multi ?? [];
 
   factory ExamQuestion.fromJson(Map<String, dynamic> j, Map<String, dynamic>? a) => ExamQuestion(
         id: j['id'] as String,
@@ -45,12 +50,28 @@ class ExamQuestion {
           return {'input': '${m['input']}', 'expected': '${m['expectedOutput']}'};
         }).toList(),
         selected: a?['selectedOption'] as int?,
+        multi: ((a?['selectedOptions'] as List?) ?? const []).map((e) => (e as num).toInt()).toList(),
+        text: (a?['textAnswer'] ?? '') as String,
         code: a?['code'] as String?,
         marked: (a?['markedForReview'] as bool?) ?? false,
       );
 
-  bool get isMcq => type == 'mcq';
-  bool get answered => isMcq ? selected != null : (code != null && code!.trim().isNotEmpty);
+  bool get isChoice => type == 'mcq' || type == 'truefalse';
+  bool get isTextual => const ['fill_blank', 'numeric', 'short', 'long'].contains(type);
+
+  bool get answered {
+    switch (type) {
+      case 'mcq':
+      case 'truefalse':
+        return selected != null;
+      case 'msq':
+        return multi.isNotEmpty;
+      case 'coding':
+        return code != null && code!.trim().isNotEmpty;
+      default:
+        return text.trim().isNotEmpty;
+    }
+  }
 }
 
 class ExamPage extends StatefulWidget {
@@ -66,6 +87,8 @@ class ExamPage extends StatefulWidget {
 class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
   late final StudentApi _api;
   List<ExamQuestion> _qs = [];
+  final Set<int> _visited = {0};
+  final Map<String, TextEditingController> _ctrls = {};
   int _index = 0;
   bool _loading = true;
   String? _error;
@@ -85,6 +108,8 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
   bool _warningOpen = false;
 
   Future<void> _saveQueue = Future.value();
+  Timer? _debounce;
+  ExamQuestion? _pending;
 
   DateTime _now() => (widget.now ?? DateTime.now)();
 
@@ -100,6 +125,10 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
+    _debounce?.cancel();
+    for (final c in _ctrls.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -127,6 +156,9 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
         final m = e as Map<String, dynamic>;
         return ExamQuestion.fromJson(m, answers[m['id']]);
       }).toList();
+      for (var i = 0; i < _qs.length; i++) {
+        if (_qs[i].answered || _qs[i].marked) _visited.add(i);
+      }
       _tabSwitches = (attempt['tabSwitches'] as int?) ?? 0;
       if (attempt['status'] != 'in_progress') {
         _closed = true;
@@ -173,8 +205,15 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
 
   Future<void> _doSave(ExamQuestion q) async {
     try {
-      final r = await _api.saveAnswer(widget.attemptId, q.id,
-          selectedOption: q.selected, code: q.code, marked: q.marked);
+      final r = await _api.saveAnswer(
+        widget.attemptId,
+        q.id,
+        selectedOption: q.isChoice ? q.selected : null,
+        selectedOptions: q.type == 'msq' ? q.multi : null,
+        textAnswer: q.isTextual ? q.text : null,
+        code: q.type == 'coding' ? q.code : null,
+        marked: q.marked,
+      );
       final rs = r['remainingSeconds'];
       if (rs is int && !_closed) _setRemaining(rs);
       if (mounted && _saveError != null) setState(() => _saveError = null);
@@ -188,35 +227,55 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
     }
   }
 
-  void _select(ExamQuestion q, int? option) {
-    setState(() => q.selected = option);
-    _queueSave(q);
-  }
-
-  Timer? _codeDebounce;
-  ExamQuestion? _pendingCode;
-
-  /// Code is saved about a second after the student stops typing.
-  void _codeChanged(ExamQuestion q, String code) {
-    q.code = code;
-    _pendingCode = q;
-    _codeDebounce?.cancel();
-    _codeDebounce = Timer(const Duration(milliseconds: 900), _flushCode);
+  /// Text and code are saved about a second after the student stops typing.
+  void _typed(ExamQuestion q) {
+    _pending = q;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 900), _flush);
     setState(() {});
   }
 
-  void _flushCode() {
-    _codeDebounce?.cancel();
-    final q = _pendingCode;
+  void _flush() {
+    _debounce?.cancel();
+    final q = _pending;
     if (q != null) {
-      _pendingCode = null;
+      _pending = null;
       _queueSave(q);
     }
+  }
+
+  void _pick(ExamQuestion q, int i) {
+    setState(() => q.selected = q.selected == i ? null : i);
+    _queueSave(q);
+  }
+
+  void _toggleMulti(ExamQuestion q, int i) {
+    setState(() => q.multi.contains(i) ? q.multi.remove(i) : q.multi.add(i));
+    _queueSave(q);
   }
 
   void _toggleMark(ExamQuestion q) {
     setState(() => q.marked = !q.marked);
     _queueSave(q);
+  }
+
+  void _clear(ExamQuestion q) {
+    setState(() {
+      q.selected = null;
+      q.multi.clear();
+      q.text = '';
+      _ctrls[q.id]?.clear();
+    });
+    _queueSave(q);
+  }
+
+  void _go(int i) {
+    if (i < 0 || i >= _qs.length) return;
+    _flush();
+    setState(() {
+      _index = i;
+      _visited.add(i);
+    });
   }
 
   // ---------- submit and close ----------
@@ -238,10 +297,7 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep working')),
-          FilledButton(
-              key: const Key('confirm-submit'),
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Submit')),
+          FilledButton(key: const Key('confirm-submit'), onPressed: () => Navigator.pop(c, true), child: const Text('Submit')),
         ],
       ),
     );
@@ -254,7 +310,7 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _submitting = true);
     try {
-      _flushCode();
+      _flush();
       await _saveQueue; // make sure the last answers reached the server
       final res = await _api.submit(widget.attemptId);
       _ticker?.cancel();
@@ -275,7 +331,6 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
     }
   }
 
-  /// The server says the attempt is closed (time up or already submitted): show the outcome.
   Future<void> _refreshClosed() async {
     try {
       final res = await _api.attempt(widget.attemptId);
@@ -345,8 +400,7 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
         content: Text('You left the exam tab. This was recorded and your teacher can see it '
             '($_tabSwitches so far). Please stay on this page until you submit.'),
         actions: [
-          FilledButton(
-              key: const Key('warn-ok'), onPressed: () => Navigator.pop(c), child: const Text('I understand')),
+          FilledButton(key: const Key('warn-ok'), onPressed: () => Navigator.pop(c), child: const Text('I understand')),
         ],
       ),
     );
@@ -382,83 +436,64 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
     }
     if (_closed) return _closedView(context);
     if (_qs.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Assessment')),
-        body: const Center(child: Text('This assessment has no questions.')),
-      );
+      return Scaffold(appBar: AppBar(title: const Text('Assessment')), body: const Center(child: Text('This assessment has no questions.')));
     }
     return _examView(context);
   }
 
   Widget _closedView(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
+    final c = context.colors;
     final r = _result;
     final score = (r?['score'] as num?)?.toDouble();
     final max = (r?['maxScore'] as num?)?.toDouble();
     final pct = (score != null && max != null && max > 0) ? (score / max).clamp(0.0, 1.0).toDouble() : 0.0;
     final timeUp = _autoSubmitted || r?['status'] == 'expired';
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Assessment'),
-        automaticallyImplyLeading: false,
-        actions: [ThemeToggleButton(), SizedBox(width: 8)],
-      ),
+      appBar: AppBar(title: const Text('Assessment'), automaticallyImplyLeading: false, actions: const [ThemeToggleButton(), SizedBox(width: 8)]),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(timeUp ? Icons.timer_off_rounded : Icons.check_circle_rounded,
-                      size: 44, color: timeUp ? s.tertiary : s.primary),
-                  const SizedBox(height: 12),
-                  Text(timeUp ? "Time's up" : 'Exam submitted',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Text(timeUp ? 'Your answers were submitted automatically.' : 'Your answers have been recorded.',
-                      textAlign: TextAlign.center, style: TextStyle(color: s.onSurfaceVariant)),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: 140,
-                    height: 140,
-                    child: Stack(fit: StackFit.expand, children: [
-                      CircularProgressIndicator(
-                          value: pct, strokeWidth: 12, backgroundColor: s.surfaceContainerHighest),
-                      Center(
-                        child: Text(score == null ? '-' : '${(pct * 100).round()}%',
-                            style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
-                      ),
-                    ]),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(score != null && max != null ? '${_num(score)} / ${_num(max)}' : 'Score pending',
-                      style: Theme.of(context).textTheme.titleLarge),
-                  if (_tabSwitches > 0) ...[
-                    const SizedBox(height: 8),
-                    Text('Tab switches recorded: $_tabSwitches', style: TextStyle(color: s.error)),
-                  ],
+            child: AppCard(
+              padding: const EdgeInsets.all(32),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(timeUp ? Icons.timer_off_rounded : Icons.check_circle_rounded, size: 44, color: timeUp ? c.warning : c.success),
+                const SizedBox(height: 12),
+                Text(timeUp ? "Time's up" : 'Exam submitted', style: Theme.of(context).textTheme.headlineSmall),
+                const SizedBox(height: 4),
+                Text(timeUp ? 'Your answers were submitted automatically.' : 'Your answers have been recorded.',
+                    textAlign: TextAlign.center, style: TextStyle(color: c.textSecondary)),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: 140,
+                  height: 140,
+                  child: Stack(fit: StackFit.expand, children: [
+                    CircularProgressIndicator(value: pct, strokeWidth: 12, color: c.primary, backgroundColor: c.secondarySurface),
+                    Center(
+                      child: Text(score == null ? '-' : '${(pct * 100).round()}%', style: Theme.of(context).textTheme.headlineMedium),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 16),
+                Text(score != null && max != null ? '${_num(score)} / ${_num(max)}' : 'Score pending', style: Theme.of(context).textTheme.titleLarge),
+                if (_tabSwitches > 0) ...[
                   const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    key: const Key('view-result'),
-                    onPressed: () => Navigator.of(context)
-                        .push(MaterialPageRoute(builder: (_) => ResultPage(attemptId: widget.attemptId))),
-                    icon: const Icon(Icons.fact_check_outlined),
-                    label: const Text('View detailed result'),
-                  ),
-                  const SizedBox(height: 12),
-                  Text('Multiple-choice marks are counted now. Coding marks count only for code you submitted.',
-                      textAlign: TextAlign.center, style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
-                  const SizedBox(height: 24),
-                  FilledButton(
-                    key: const Key('back-dashboard'),
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Back to dashboard'),
-                  ),
-                ]),
-              ),
+                  Text('Tab switches recorded: $_tabSwitches', style: TextStyle(color: c.danger)),
+                ],
+                const SizedBox(height: 8),
+                Text('Short and long answers are marked by your teacher. Coding marks count only for code you submitted.',
+                    textAlign: TextAlign.center, style: TextStyle(color: c.textSecondary, fontSize: 12)),
+                const SizedBox(height: 24),
+                OutlinedButton.icon(
+                  key: const Key('view-result'),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ResultPage(attemptId: widget.attemptId))),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('View detailed result'),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(key: const Key('back-dashboard'), onPressed: () => Navigator.of(context).pop(), child: const Text('Back to dashboard')),
+              ]),
             ),
           ),
         ),
@@ -467,34 +502,20 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
   }
 
   Widget _examView(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
+    final c = context.colors;
     final q = _qs[_index];
-
-    final Color timerBg;
-    final Color timerFg;
-    if (_remaining <= 60) {
-      timerBg = s.errorContainer;
-      timerFg = s.onErrorContainer;
-    } else if (_remaining <= 300) {
-      timerBg = context.colors.warning.withValues(alpha: 0.15);
-      timerFg = context.colors.warning;
-    } else {
-      timerBg = s.primaryContainer;
-      timerFg = s.onPrimaryContainer;
-    }
+    final Color timerColor = _remaining <= 60 ? c.danger : (_remaining <= 300 ? c.warning : c.primary);
 
     return Scaffold(
       appBar: AppBar(
         title: AnimatedContainer(
           duration: const Duration(milliseconds: 300),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(color: timerBg, borderRadius: BorderRadius.circular(999)),
+          decoration: BoxDecoration(color: timerColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.timer_outlined, size: 20, color: timerFg),
+            Icon(Icons.timer_outlined, size: 20, color: timerColor),
             const SizedBox(width: 8),
-            Text(_fmt(_remaining),
-                key: const Key('timer'),
-                style: TextStyle(color: timerFg, fontWeight: FontWeight.bold, fontSize: 16)),
+            Text(_fmt(_remaining), key: const Key('timer'), style: TextStyle(color: timerColor, fontWeight: FontWeight.bold, fontSize: 16)),
           ]),
         ),
         actions: [
@@ -515,30 +536,24 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
           ),
         ],
       ),
-      body: LayoutBuilder(builder: (context, c) {
-        final wide = c.maxWidth >= 900;
+      body: LayoutBuilder(builder: (context, box) {
+        final wide = box.maxWidth >= 1000;
         final main = Column(children: [
-          if (!wide) _stripNav(s),
+          if (!wide) _strip(c),
           Expanded(
             child: SingleChildScrollView(
               padding: EdgeInsets.all(wide ? 24 : 16),
               child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 820),
-                  child: _questionCard(q, s),
-                ),
+                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 820), child: _questionCard(q, c)),
               ),
             ),
           ),
-          _bottomBar(q, s),
+          _actionBar(q, c),
         ]);
         if (!wide) return main;
         return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: main),
-          SizedBox(
-            width: 300,
-            child: Padding(padding: const EdgeInsets.fromLTRB(0, 24, 24, 24), child: _sidePanel(s)),
-          ),
+          SizedBox(width: 320, child: Padding(padding: const EdgeInsets.fromLTRB(0, 24, 24, 24), child: _sidePanel(c))),
         ]);
       }),
     );
@@ -550,77 +565,128 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
         child: Text(text, style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 13)),
       );
 
-  Widget _questionCard(ExamQuestion q, ColorScheme s) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            _pill('Question ${_index + 1} of ${_qs.length}', s.primaryContainer, s.onPrimaryContainer),
-            const SizedBox(width: 8),
-            _pill('${q.marks} ${q.marks == 1 ? 'mark' : 'marks'}', s.secondaryContainer, s.onSecondaryContainer),
-            const Spacer(),
-            if (q.marked) Icon(Icons.flag_rounded, color: s.tertiary),
-          ]),
-          const SizedBox(height: 20),
-          Text(q.prompt, style: Theme.of(context).textTheme.titleLarge?.copyWith(height: 1.4)),
-          const SizedBox(height: 20),
-          if (q.isMcq) ...[
-            for (var i = 0; i < q.options.length; i++) _optionTile(q, i, s),
-            if (q.selected != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const Key('clear'),
-                  onPressed: () => _select(q, null),
-                  icon: const Icon(Icons.backspace_outlined, size: 18),
-                  label: const Text('Clear answer'),
-                ),
-              ),
-          ] else
-            CodePanel(
-              key: ValueKey(q.id),
-              attemptId: widget.attemptId,
-              questionId: q.id,
-              initialCode: q.code ?? q.starter,
-              samples: q.samples,
-              onChanged: (c) => _codeChanged(q, c),
-            ),
-          if (_saveError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(_saveError!, style: TextStyle(color: s.error, fontSize: 13)),
-            ),
+  static const _typeNames = {
+    'mcq': 'Multiple choice',
+    'msq': 'Multiple select',
+    'truefalse': 'True / False',
+    'fill_blank': 'Fill in the blank',
+    'numeric': 'Numerical',
+    'short': 'Short answer',
+    'long': 'Long answer',
+    'coding': 'Coding',
+  };
+
+  Widget _questionCard(ExamQuestion q, AppColors c) {
+    return AppCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _pill('Question ${_index + 1} of ${_qs.length}', c.primarySoft, c.primary),
+          _pill(_typeNames[q.type] ?? q.type, c.secondarySurface, c.textSecondary),
+          _pill('${q.marks} ${q.marks == 1 ? 'mark' : 'marks'}', c.secondarySurface, c.textSecondary),
+          if (q.marked) Icon(Icons.flag_rounded, color: c.warning),
         ]),
-      ),
+        const SizedBox(height: 20),
+        Text(q.prompt, style: Theme.of(context).textTheme.titleLarge?.copyWith(height: 1.4)),
+        const SizedBox(height: 20),
+        _input(q, c),
+        if (_saveError != null)
+          Padding(padding: const EdgeInsets.only(top: 12), child: Text(_saveError!, style: TextStyle(color: c.danger, fontSize: 13))),
+      ]),
     );
   }
 
-  Widget _optionTile(ExamQuestion q, int i, ColorScheme s) {
-    final sel = q.selected == i;
+  Widget _input(ExamQuestion q, AppColors c) {
+    switch (q.type) {
+      case 'mcq':
+      case 'truefalse':
+        final opts = q.options.isEmpty && q.type == 'truefalse' ? const ['True', 'False'] : q.options;
+        return Column(children: [
+          for (var i = 0; i < opts.length; i++) _choice(opts[i], i, q.selected == i, false, () => _pick(q, i), c),
+        ]);
+      case 'msq':
+        return Column(children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text('Select all that apply.', style: TextStyle(color: c.textSecondary, fontSize: 13)),
+            ),
+          ),
+          for (var i = 0; i < q.options.length; i++)
+            _choice(q.options[i], i, q.multi.contains(i), true, () => _toggleMulti(q, i), c),
+        ]);
+      case 'coding':
+        return CodePanel(
+          key: ValueKey(q.id),
+          attemptId: widget.attemptId,
+          questionId: q.id,
+          initialCode: q.code ?? q.starter,
+          samples: q.samples,
+          onChanged: (code) {
+            q.code = code;
+            _typed(q);
+          },
+        );
+      default:
+        return _textInput(q);
+    }
+  }
+
+  Widget _textInput(ExamQuestion q) {
+    final ctrl = _ctrls.putIfAbsent(q.id, () => TextEditingController(text: q.text));
+    final lines = q.type == 'long' ? 10 : (q.type == 'short' ? 4 : 1);
+    return TextField(
+      key: const Key('text-answer'),
+      controller: ctrl,
+      minLines: lines,
+      maxLines: q.type == 'long' ? 20 : (q.type == 'short' ? 8 : 1),
+      keyboardType: q.type == 'numeric' ? const TextInputType.numberWithOptions(decimal: true, signed: true) : TextInputType.multiline,
+      decoration: InputDecoration(
+        hintText: switch (q.type) {
+          'numeric' => 'Enter a number',
+          'fill_blank' => 'Type your answer',
+          'short' => 'Write a short answer',
+          _ => 'Write your answer here',
+        },
+      ),
+      onChanged: (v) {
+        q.text = v;
+        _typed(q);
+      },
+    );
+  }
+
+  Widget _choice(String label, int i, bool selected, bool multi, VoidCallback onTap, AppColors c) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: sel ? s.primaryContainer.withValues(alpha: 0.6) : Colors.transparent,
+        color: selected ? c.primarySoft : Colors.transparent,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: sel ? s.primary : s.outlineVariant, width: sel ? 2 : 1),
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: selected ? c.primary : c.border, width: selected ? 1.5 : 1),
         ),
         child: InkWell(
           key: Key('opt-$i'),
-          onTap: () => _select(q, sel ? null : i),
+          onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: sel ? s.primary : s.surfaceContainerHighest,
-                foregroundColor: sel ? s.onPrimary : s.onSurfaceVariant,
-                child: sel ? const Icon(Icons.check, size: 18) : Text(String.fromCharCode(65 + i)),
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected ? c.primary : c.secondarySurface,
+                  borderRadius: BorderRadius.circular(multi ? 8 : 15),
+                ),
+                child: selected
+                    ? Icon(Icons.check, size: 18, color: Theme.of(context).colorScheme.onPrimary)
+                    : Text(String.fromCharCode(65 + i), style: TextStyle(color: c.textSecondary, fontWeight: FontWeight.w600)),
               ),
               const SizedBox(width: 14),
-              Expanded(child: Text(q.options[i], style: Theme.of(context).textTheme.bodyLarge)),
+              Expanded(child: Text(label, style: Theme.of(context).textTheme.bodyLarge)),
             ]),
           ),
         ),
@@ -628,108 +694,120 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _navTile(int i, ColorScheme s) {
+  // ---------- palette and summary ----------
+
+  ({Color bg, Color fg, bool flag}) _look(int i, AppColors c) {
     final q = _qs[i];
-    final current = i == _index;
-    Color bg = s.surfaceContainerHighest;
-    Color fg = s.onSurface;
-    if (q.answered) {
-      bg = s.primaryContainer;
-      fg = s.onPrimaryContainer;
-    }
-    if (q.marked) {
-      bg = s.tertiaryContainer;
-      fg = s.onTertiaryContainer;
-    }
-    if (current) {
-      bg = s.primary;
-      fg = s.onPrimary;
-    }
+    if (i == _index) return (bg: c.primary, fg: Theme.of(context).colorScheme.onPrimary, flag: q.marked);
+    if (q.answered && q.marked) return (bg: c.success.withValues(alpha: 0.25), fg: c.success, flag: true);
+    if (q.marked) return (bg: c.warning.withValues(alpha: 0.25), fg: c.warning, flag: true);
+    if (q.answered) return (bg: c.success.withValues(alpha: 0.18), fg: c.success, flag: false);
+    if (_visited.contains(i)) return (bg: c.danger.withValues(alpha: 0.14), fg: c.danger, flag: false);
+    return (bg: c.secondarySurface, fg: c.textSecondary, flag: false);
+  }
+
+  Widget _tile(int i, AppColors c) {
+    final look = _look(i, c);
     return Material(
-      color: bg,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: current ? Colors.transparent : s.outlineVariant),
-      ),
+      color: look.bg,
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
         key: Key('nav-$i'),
-        onTap: () => setState(() => _index = i),
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => _go(i),
         child: SizedBox(
-          width: 44,
-          height: 44,
+          width: 42,
+          height: 42,
           child: Stack(alignment: Alignment.center, children: [
-            Text('${i + 1}', style: TextStyle(color: fg, fontWeight: FontWeight.bold)),
-            if (q.marked)
-              Positioned(top: 3, right: 3, child: Icon(Icons.flag_rounded, size: 12, color: fg)),
+            Text('${i + 1}', style: TextStyle(color: look.fg, fontWeight: FontWeight.w700)),
+            if (look.flag) Positioned(top: 3, right: 3, child: Icon(Icons.flag_rounded, size: 11, color: look.fg)),
           ]),
         ),
       ),
     );
   }
 
-  Widget _stripNav(ColorScheme s) => SizedBox(
+  Widget _strip(AppColors c) => SizedBox(
         height: 64,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           itemCount: _qs.length,
           separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (_, i) => _navTile(i, s),
+          itemBuilder: (_, i) => _tile(i, c),
         ),
       );
 
-  Widget _legend(Color c, String label, ColorScheme s) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          width: 14,
-          height: 14,
-          decoration: BoxDecoration(
-              color: c, borderRadius: BorderRadius.circular(4), border: Border.all(color: s.outlineVariant)),
-        ),
+  Widget _summaryRow(String label, int n, Color tone, AppColors c) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+        child: Row(children: [
+          Expanded(child: Text(label, style: TextStyle(color: c.text, fontSize: 13))),
+          Text('$n', style: TextStyle(color: tone, fontWeight: FontWeight.w700)),
+        ]),
+      );
+
+  Widget _legend(Color tone, String label, AppColors c) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 14, height: 14, decoration: BoxDecoration(color: tone.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(4))),
         const SizedBox(width: 6),
-        Text(label, style: TextStyle(fontSize: 12, color: s.onSurfaceVariant)),
+        Text(label, style: TextStyle(fontSize: 12, color: c.textSecondary)),
       ]);
 
-  Widget _sidePanel(ColorScheme s) {
+  Widget _sidePanel(AppColors c) {
     final answered = _qs.where((q) => q.answered).length;
-    return Card(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Progress', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Text('$answered of ${_qs.length} answered', style: TextStyle(color: s.onSurfaceVariant)),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(value: _qs.isEmpty ? 0 : answered / _qs.length, minHeight: 8),
-          ),
-          const SizedBox(height: 20),
-          Text('Questions', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 8, children: [for (var i = 0; i < _qs.length; i++) _navTile(i, s)]),
-          const SizedBox(height: 20),
-          Wrap(spacing: 14, runSpacing: 8, children: [
-            _legend(s.primary, 'Current', s),
-            _legend(s.primaryContainer, 'Answered', s),
-            _legend(s.tertiaryContainer, 'For review', s),
-            _legend(s.surfaceContainerHighest, 'Not answered', s),
+    final forReview = _qs.where((q) => q.marked).length;
+    var notAnswered = 0;
+    var notVisited = 0;
+    for (var i = 0; i < _qs.length; i++) {
+      if (_qs[i].answered) continue;
+      if (_visited.contains(i)) {
+        notAnswered++;
+      } else {
+        notVisited++;
+      }
+    }
+    return SingleChildScrollView(
+      child: Column(children: [
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Question palette', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [for (var i = 0; i < _qs.length; i++) _tile(i, c)]),
           ]),
-        ]),
-      ),
+        ),
+        const SizedBox(height: 16),
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Exam Summary', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            _summaryRow('Answered', answered, c.success, c),
+            _summaryRow('Not answered', notAnswered, c.danger, c),
+            _summaryRow('For review', forReview, c.warning, c),
+            _summaryRow('Not visited', notVisited, c.textSecondary, c),
+            const SizedBox(height: 8),
+            Wrap(spacing: 12, runSpacing: 6, children: [
+              _legend(c.primary, 'Current', c),
+              _legend(c.success, 'Answered', c),
+              _legend(c.danger, 'Not answered', c),
+              _legend(c.warning, 'Review', c),
+            ]),
+          ]),
+        ),
+      ]),
     );
   }
 
-  Widget _bottomBar(ExamQuestion q, ColorScheme s) {
+  Widget _actionBar(ExamQuestion q, AppColors c) {
     final last = _index == _qs.length - 1;
     return Material(
-      color: Theme.of(context).cardTheme.color ?? s.surface,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: SizedBox(
-            width: double.infinity,
+      color: c.surface,
+      child: Container(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -738,16 +816,26 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
               children: [
                 OutlinedButton.icon(
                   key: const Key('prev'),
-                  onPressed: _index == 0 ? null : () => setState(() => _index--),
+                  onPressed: _index == 0 ? null : () => _go(_index - 1),
                   icon: const Icon(Icons.arrow_back_rounded),
                   label: const Text('Previous'),
                 ),
-                TextButton.icon(
-                  key: const Key('mark'),
-                  onPressed: () => _toggleMark(q),
-                  icon: Icon(q.marked ? Icons.flag_rounded : Icons.outlined_flag_rounded),
-                  label: Text(q.marked ? 'Marked' : 'Mark for review'),
-                ),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  OutlinedButton.icon(
+                    key: const Key('mark'),
+                    onPressed: () => _toggleMark(q),
+                    style: OutlinedButton.styleFrom(side: BorderSide(color: c.warning), foregroundColor: c.warning),
+                    icon: Icon(q.marked ? Icons.flag_rounded : Icons.outlined_flag_rounded),
+                    label: Text(q.marked ? 'Marked' : 'Mark for Review'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('clear'),
+                    onPressed: q.type == 'coding' || !q.answered ? null : () => _clear(q),
+                    style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Clear Response'),
+                  ),
+                ]),
                 if (last)
                   FilledButton.icon(
                     key: const Key('finish'),
@@ -758,9 +846,9 @@ class _ExamPageState extends State<ExamPage> with WidgetsBindingObserver {
                 else
                   FilledButton.icon(
                     key: const Key('next'),
-                    onPressed: () => setState(() => _index++),
+                    onPressed: () => _go(_index + 1),
                     icon: const Icon(Icons.arrow_forward_rounded),
-                    label: const Text('Next'),
+                    label: const Text('Save & Next'),
                   ),
               ],
             ),
