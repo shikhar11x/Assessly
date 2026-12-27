@@ -70,6 +70,16 @@ class StudentApi {
     return (res['attempt'] as Map<String, dynamic>)['id'] as String;
   }
 
+  /// Dashboard numbers. Returns null if unavailable, so the page still works without them.
+  Future<Map<String, dynamic>?> stats() async {
+    try {
+      final r = await api.get('/api/student/dashboard');
+      return r['stats'] == null ? null : r;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map<String, dynamic>> attempt(String attemptId) =>
       api.get('/api/student/attempts/$attemptId');
 }

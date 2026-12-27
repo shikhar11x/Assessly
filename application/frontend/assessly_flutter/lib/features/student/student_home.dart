@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
+import '../../core/widgets/app_kit.dart';
 import '../../core/widgets/app_shell.dart';
+import '../../core/widgets/app_widgets.dart';
 import '../auth/auth_state.dart';
 import 'exam_page.dart';
 import 'result_page.dart';
 import 'student_api.dart';
+
+num _n(Object? v) => (v as num?) ?? 0;
+String _f(num v) => v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+String _short(String s) => s.length <= 9 ? s : '${s.substring(0, 8)}.';
 
 class StudentHome extends StatefulWidget {
   const StudentHome({super.key});
@@ -15,20 +21,18 @@ class StudentHome extends StatefulWidget {
 }
 
 class _StudentHomeState extends State<StudentHome> {
-  late final StudentApi _api;
-  Future<DashboardData>? _future;
+  late final StudentApi _api = StudentApi(context.read<ApiClient>());
+  late Future<(DashboardData, Map<String, dynamic>?)> _future = _load();
 
-  @override
-  void initState() {
-    super.initState();
-    _api = StudentApi(context.read<ApiClient>());
-    _future = _api.dashboard();
+  Future<(DashboardData, Map<String, dynamic>?)> _load() async {
+    final d = await _api.dashboard();
+    final s = await _api.stats();
+    return (d, s);
   }
 
-  void _reload() => setState(() { _future = _api.dashboard(); });
+  void _reload() => setState(() { _future = _load(); });
 
-  void _snack(String msg) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _open(AssessmentItem a) async {
     try {
@@ -48,10 +52,7 @@ class _StudentHomeState extends State<StudentHome> {
                 'You get ${a.questionsPerAttempt} randomly chosen questions and only one attempt.'),
             actions: [
               TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-              FilledButton(
-                  key: const Key('confirm-start'),
-                  onPressed: () => Navigator.pop(c, true),
-                  child: const Text('Start now')),
+              FilledButton(key: const Key('confirm-start'), onPressed: () => Navigator.pop(c, true), child: const Text('Start now')),
             ],
           ),
         );
@@ -70,22 +71,21 @@ class _StudentHomeState extends State<StudentHome> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthState>();
-    return AppShell(role: AppRole.student,
+    return AppShell(
+      role: AppRole.student,
       appBar: AppBar(
-        title: const Text('Student dashboard'),
+        title: const Text('Dashboard'),
         actions: [
           const ThemeToggleButton(),
           IconButton(tooltip: 'Refresh', onPressed: _reload, icon: const Icon(Icons.refresh_rounded)),
           IconButton(tooltip: 'Sign out', onPressed: auth.logout, icon: const Icon(Icons.logout_rounded)),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppSpacing.sm),
         ],
       ),
-      body: FutureBuilder<DashboardData>(
+      body: FutureBuilder<(DashboardData, Map<String, dynamic>?)>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
+          if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
           if (snap.hasError) {
             return Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -95,94 +95,92 @@ class _StudentHomeState extends State<StudentHome> {
               ]),
             );
           }
-          final data = snap.data!;
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 820),
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  _Hero(name: auth.user!.fullName, attendance: data.attendancePct),
-                  const SizedBox(height: 28),
-                  Text('Your assessments',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 12),
-                  if (data.assessments.isEmpty)
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Center(child: Text('No assessments assigned yet.')),
-                      ),
-                    ),
-                  for (final a in data.assessments)
-                    _AssessmentCard(item: a, attendance: data.attendancePct, onOpen: () => _open(a)),
-                ],
-              ),
-            ),
-          );
+          final (data, stats) = snap.data!;
+          return _body(context, auth.user!.fullName, data, stats);
         },
       ),
     );
   }
-}
 
-class _Hero extends StatelessWidget {
-  final String name;
-  final double attendance;
-  const _Hero({required this.name, required this.attendance});
+  Widget _body(BuildContext context, String name, DashboardData data, Map<String, dynamic>? extra) {
+    final c = context.colors;
+    final s = (extra?['stats'] as Map?) ?? const {};
+    final trend = ((extra?['trend'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final topics = ((extra?['topics'] as List?) ?? const []).cast<Map<String, dynamic>>();
 
-  @override
-  Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    final soft = s.onPrimary.withValues(alpha: 0.85);
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [s.primary, s.primary],
-        ),
-        boxShadow: [
-          BoxShadow(color: s.primary.withValues(alpha: 0.25), blurRadius: 24, offset: const Offset(0, 10)),
-        ],
+    final tiles = <Widget>[
+      StatCard(
+        label: 'Attendance',
+        value: '${data.attendancePct.toStringAsFixed(0)}%',
+        icon: Icons.event_available_outlined,
+        accent: data.attendancePct < 75 ? c.warning : c.success,
       ),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Welcome, $name',
-                style: Theme.of(context)
-                    .textTheme
-                    .headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.bold, color: s.onPrimary)),
-            const SizedBox(height: 6),
-            Text('Ready for your next assessment? Check your eligibility below.',
-                style: TextStyle(color: soft)),
-          ]),
-        ),
-        const SizedBox(width: 16),
-        Column(children: [
-          SizedBox(
-            width: 72,
-            height: 72,
-            child: Stack(fit: StackFit.expand, children: [
-              CircularProgressIndicator(
-                value: (attendance / 100).clamp(0.0, 1.0).toDouble(),
-                strokeWidth: 7,
-                color: s.onPrimary,
-                backgroundColor: s.onPrimary.withValues(alpha: 0.25),
-              ),
-              Center(
-                child: Text('${attendance.toStringAsFixed(0)}%',
-                    style: TextStyle(color: s.onPrimary, fontWeight: FontWeight.bold)),
-              ),
+      if (extra != null) ...[
+        StatCard(label: 'Completed', value: _f(_n(s['completed'])), icon: Icons.task_alt_rounded, accent: c.success),
+        StatCard(label: 'Average score', value: '${_f(_n(s['avgPct']))}%', icon: Icons.insights_rounded),
+        StatCard(label: 'Best score', value: '${_f(_n(s['bestPct']))}%', icon: Icons.emoji_events_outlined, accent: c.warning),
+        StatCard(label: 'Pending', value: _f(_n(s['pending'])), hint: 'to attempt', icon: Icons.pending_actions_outlined),
+      ],
+    ];
+
+    final trendCard = SectionCard(
+      title: 'Your score trend',
+      subtitle: 'Recent assessments',
+      child: TrendChart(
+        values: [for (final t in trend) _n(t['pct']).toDouble()],
+        labels: [for (final t in trend) _short('${t['title']}')],
+        height: 200,
+      ),
+    );
+    final topicCard = SectionCard(
+      title: 'Topic mastery',
+      subtitle: 'Weakest first',
+      child: topics.isEmpty
+          ? const EmptyState(title: 'No topic data yet', message: 'Complete an assessment to see your strengths.', icon: Icons.track_changes_rounded)
+          : Column(children: [
+              for (final t in topics)
+                AppProgressBar(label: '${t['topic']}', value: _n(t['accuracyPct']).toDouble()),
             ]),
-          ),
-          const SizedBox(height: 6),
-          Text('Attendance', style: TextStyle(color: soft, fontSize: 12)),
+    );
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100),
+        child: ListView(padding: const EdgeInsets.all(AppSpacing.pagePadding), children: [
+          PageHeader(title: 'Welcome, $name', subtitle: 'Your assessments and progress'),
+          const SizedBox(height: AppSpacing.lg),
+          LayoutBuilder(builder: (context, box) {
+            final cols = box.maxWidth >= 1000 ? 5 : (box.maxWidth >= 680 ? 3 : 2);
+            final w = (box.maxWidth - AppSpacing.gridGap * (cols - 1)) / cols;
+            return Wrap(spacing: AppSpacing.gridGap, runSpacing: AppSpacing.gridGap, children: [
+              for (final t in tiles) SizedBox(width: w, child: t),
+            ]);
+          }),
+          if (extra != null) ...[
+            const SizedBox(height: AppSpacing.gridGap),
+            LayoutBuilder(builder: (context, box) {
+              if (box.maxWidth >= 900) {
+                return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(flex: 3, child: trendCard),
+                  const SizedBox(width: AppSpacing.gridGap),
+                  Expanded(flex: 2, child: topicCard),
+                ]);
+              }
+              return Column(children: [trendCard, const SizedBox(height: AppSpacing.gridGap), topicCard]);
+            }),
+          ],
+          const SizedBox(height: AppSpacing.xl),
+          Text('Your assessments', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: AppSpacing.md),
+          if (data.assessments.isEmpty)
+            const AppCard(child: EmptyState(title: 'No assessments assigned yet', icon: Icons.assignment_outlined)),
+          for (final a in data.assessments)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: _AssessmentCard(item: a, attendance: data.attendancePct, onOpen: () => _open(a)),
+            ),
         ]),
-      ]),
+      ),
     );
   }
 }
@@ -194,47 +192,47 @@ class _AssessmentCard extends StatelessWidget {
   const _AssessmentCard({required this.item, required this.attendance, required this.onOpen});
 
   Widget _meta(BuildContext context, IconData icon, String text) {
-    final c = Theme.of(context).colorScheme.onSurfaceVariant;
+    final c = context.colors;
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(icon, size: 16, color: c),
+      Icon(icon, size: 16, color: c.textSecondary),
       const SizedBox(width: 4),
-      Text(text, style: TextStyle(color: c, fontSize: 13)),
+      Text(text, style: TextStyle(color: c.textSecondary, fontSize: 13)),
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
+    final c = context.colors;
     final a = item;
     final locked = !a.eligible && !a.closed && !a.inProgress;
 
     final String badge;
-    final Color bg;
-    final Color fg;
+    final BadgeTone tone;
     if (a.closed) {
       badge = 'Finished';
-      bg = s.secondaryContainer;
-      fg = s.onSecondaryContainer;
+      tone = BadgeTone.neutral;
     } else if (a.inProgress) {
       badge = 'In progress';
-      bg = s.tertiaryContainer;
-      fg = s.onTertiaryContainer;
+      tone = BadgeTone.warning;
     } else if (locked) {
       badge = 'Locked';
-      bg = s.errorContainer;
-      fg = s.onErrorContainer;
+      tone = BadgeTone.danger;
     } else {
       badge = 'Ready';
-      bg = s.primaryContainer;
-      fg = s.onPrimaryContainer;
+      tone = BadgeTone.success;
     }
 
-    Widget action;
+    final Widget action;
     if (a.closed) {
       final txt = a.score != null && a.maxScore != null
           ? '${a.score!.toStringAsFixed(a.score! % 1 == 0 ? 0 : 2)} / ${a.maxScore!.toStringAsFixed(0)}'
           : 'Submitted';
-      action = FilledButton.tonalIcon(key: Key('action-${a.id}'), onPressed: onOpen, icon: const Icon(Icons.fact_check_outlined, size: 18), label: Text('Completed: $txt'));
+      action = FilledButton.tonalIcon(
+        key: Key('action-${a.id}'),
+        onPressed: onOpen,
+        icon: const Icon(Icons.fact_check_outlined, size: 18),
+        label: Text('Completed: $txt'),
+      );
     } else if (a.inProgress) {
       action = FilledButton(key: Key('action-${a.id}'), onPressed: onOpen, child: const Text('Resume'));
     } else if (locked) {
@@ -243,56 +241,46 @@ class _AssessmentCard extends StatelessWidget {
       action = FilledButton(key: Key('action-${a.id}'), onPressed: onOpen, child: const Text('Start'));
     }
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 14),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
-              child: Icon(Icons.assignment_outlined, color: fg),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(a.title,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                if (a.description.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(a.description, style: TextStyle(color: s.onSurfaceVariant)),
-                  ),
-              ]),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-              child: Text(badge, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600)),
-            ),
-          ]),
-          const SizedBox(height: 14),
-          Wrap(spacing: 18, runSpacing: 6, children: [
-            _meta(context, Icons.timer_outlined, '${a.durationMinutes} min'),
-            _meta(context, Icons.quiz_outlined, '${a.questionsPerAttempt} questions'),
-            _meta(context, Icons.event_available_outlined,
-                'Min attendance ${a.minAttendancePct.toStringAsFixed(0)}%'),
-          ]),
-          if (locked)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                'Attendance ${attendance.toStringAsFixed(0)}% is below the required ${a.minAttendancePct.toStringAsFixed(0)}%.',
-                style: TextStyle(color: s.error),
-              ),
-            ),
-          const SizedBox(height: 14),
-          Align(alignment: Alignment.centerRight, child: action),
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: c.primarySoft, borderRadius: BorderRadius.circular(12)),
+            child: Icon(Icons.assignment_outlined, color: c.primary),
+          ),
+          const SizedBox(width: AppSpacing.md - 2),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(a.title, style: Theme.of(context).textTheme.titleMedium),
+              if (a.description.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(a.description, style: TextStyle(color: c.textSecondary, fontSize: 13)),
+                ),
+            ]),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          AppBadge(badge, tone: tone),
         ]),
-      ),
+        const SizedBox(height: AppSpacing.md),
+        Wrap(spacing: 18, runSpacing: 6, children: [
+          _meta(context, Icons.timer_outlined, '${a.durationMinutes} min'),
+          _meta(context, Icons.quiz_outlined, '${a.questionsPerAttempt} questions'),
+          _meta(context, Icons.event_available_outlined, 'Min attendance ${a.minAttendancePct.toStringAsFixed(0)}%'),
+        ]),
+        if (locked)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm + 2),
+            child: Text(
+              'Attendance ${attendance.toStringAsFixed(0)}% is below the required ${a.minAttendancePct.toStringAsFixed(0)}%.',
+              style: TextStyle(color: c.danger, fontSize: 13),
+            ),
+          ),
+        const SizedBox(height: AppSpacing.md),
+        Align(alignment: Alignment.centerRight, child: action),
+      ]),
     );
   }
 }
