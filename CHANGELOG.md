@@ -74,3 +74,5 @@
 
 - UI U3a: student dashboard (stats, score trend, topic mastery, assessments).
 
+- UI U3b: exam screen with palette statuses, Exam Summary, Save & Next / Mark / Clear, and answer inputs for all 8 question types.
+
