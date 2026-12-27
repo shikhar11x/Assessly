@@ -7,6 +7,7 @@ const helmet = require('helmet');
 const pkg = require('../package.json');
 const authRoutes = require('./auth_routes');
 const studentRoutes = require('./student_routes');
+const studentDashboardRoutes = require('./student_dashboard_routes');
 const codingRoutes = require('./coding_routes');
 const teacherRoutes = require('./teacher_routes');
 const dashboardRoutes = require('./dashboard_routes');
@@ -25,6 +26,7 @@ function createApp() {
   app.use(express.json({ limit: '1mb' }));
   app.use('/api/auth', authRoutes);
 app.use('/api/student', studentRoutes);
+app.use('/api/student', studentDashboardRoutes);
 app.use('/api/student', codingRoutes);
 app.use('/api/teacher', teacherRoutes);
 app.use('/api/teacher', dashboardRoutes);
