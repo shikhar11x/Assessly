@@ -76,3 +76,5 @@
 
 - UI U3b: exam screen with palette statuses, Exam Summary, Save & Next / Mark / Clear, and answer inputs for all 8 question types.
 
+- UI polish and U3c: aligned dashboard cards, chart tooltips, account menu; result screen with score, counts, improvement hints and all question types.
+
