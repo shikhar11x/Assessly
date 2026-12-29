@@ -295,7 +295,7 @@ router.get('/attempts/:id/result', handle(async (req, res) => {
       const q = byId.get(id);
       const a = byAnswer.get(id);
       return {
-        questionId: id, type: q.type, prompt: q.prompt, marks: q.marks,
+        questionId: id, type: q.type, prompt: q.prompt, marks: q.marks, topic: q.topic,
         options: q.options,
         correctOption: ['mcq', 'truefalse'].includes(q.type) ? q.correct_option : null,
         correctOptions: q.correct_options, correctText: q.correct_text, correctNumber: q.correct_number === null ? null : Number(q.correct_number), explanation: q.explanation,
