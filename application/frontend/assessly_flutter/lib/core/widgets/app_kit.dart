@@ -1,8 +1,10 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../features/auth/auth_state.dart';
 import '../theme.dart';
 
-/// Small metric tile: label, big value, optional hint and icon.
+/// Small metric tile: label, big value, optional hint and icon. All tiles share one minimum height.
 class StatCard extends StatelessWidget {
   final String label;
   final String value;
@@ -18,39 +20,44 @@ class StatCard extends StatelessWidget {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.cardPadding),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: TextStyle(color: c.textSecondary, fontSize: 13)),
-              const SizedBox(height: AppSpacing.sm),
-              Text(value, style: Theme.of(context).textTheme.headlineSmall),
-              if (hint != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: Text(hint!, style: TextStyle(color: tone, fontSize: 12, fontWeight: FontWeight.w500)),
-                ),
-            ]),
-          ),
-          if (icon != null)
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-              child: Icon(icon, size: 20, color: tone),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 84),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: TextStyle(color: c.textSecondary, fontSize: 13)),
+                const SizedBox(height: AppSpacing.sm),
+                Text(value, style: Theme.of(context).textTheme.headlineSmall),
+                if (hint != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: Text(hint!, style: TextStyle(color: tone, fontSize: 12, fontWeight: FontWeight.w500)),
+                  ),
+              ]),
             ),
-        ]),
+            if (icon != null)
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                child: Icon(icon, size: 20, color: tone),
+              ),
+          ]),
+        ),
       ),
     );
   }
 }
 
-/// Titled card for charts, lists and forms.
+/// Titled card for charts, lists and forms. With fill: true the body expands to the card height
+/// (use it inside a fixed-height parent so two cards in a row line up).
 class SectionCard extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Widget? trailing;
   final Widget child;
-  const SectionCard({super.key, required this.title, this.subtitle, this.trailing, required this.child});
+  final bool fill;
+  const SectionCard({super.key, required this.title, this.subtitle, this.trailing, required this.child, this.fill = false});
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +80,7 @@ class SectionCard extends StatelessWidget {
             ?trailing,
           ]),
           const SizedBox(height: AppSpacing.md),
-          child,
+          if (fill) Expanded(child: child) else child,
         ]),
       ),
     );
@@ -109,71 +116,83 @@ class AppProgressBar extends StatelessWidget {
   }
 }
 
-/// Line chart of values (0..100) with one label per point.
+/// Line chart of values (0..100) with one label per point. Hover or tap a point to see its full name.
+/// With height: null the chart fills the space its parent gives it.
 class TrendChart extends StatelessWidget {
   final List<double> values;
   final List<String> labels;
-  final double height;
-  const TrendChart({super.key, required this.values, required this.labels, this.height = 220});
+  final List<String>? tooltips;
+  final double? height;
+  const TrendChart({super.key, required this.values, required this.labels, this.tooltips, this.height = 220});
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     if (values.isEmpty) return EmptyState(title: 'No data yet', icon: Icons.show_chart_rounded, height: height);
     final spots = [for (var i = 0; i < values.length; i++) FlSpot(i.toDouble(), values[i])];
-    return SizedBox(
-      height: height,
-      child: LineChart(LineChartData(
-        minY: 0,
-        maxY: 100,
-        gridData: FlGridData(
-          drawVerticalLine: false,
-          horizontalInterval: 25,
-          getDrawingHorizontalLine: (_) => FlLine(color: c.border, strokeWidth: 1),
+    final chart = LineChart(LineChartData(
+      minY: 0,
+      maxY: 100,
+      lineTouchData: LineTouchData(
+        touchTooltipData: LineTouchTooltipData(
+          getTooltipItems: (touched) => [
+            for (final s in touched)
+              LineTooltipItem(
+                '${tooltips != null && s.x.toInt() < tooltips!.length ? tooltips![s.x.toInt()] : labels[s.x.toInt()]}\n${s.y.round()}%',
+                const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+          ],
         ),
-        borderData: FlBorderData(show: false),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 32,
-              interval: 25,
-              getTitlesWidget: (v, _) => Text('${v.toInt()}', style: TextStyle(color: c.textMuted, fontSize: 11)),
-            ),
-          ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 26,
-              interval: 1,
-              getTitlesWidget: (v, _) {
-                final i = v.toInt();
-                if (i < 0 || i >= labels.length || v != i.toDouble()) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(labels[i], style: TextStyle(color: c.textMuted, fontSize: 11)),
-                );
-              },
-            ),
+      ),
+      gridData: FlGridData(
+        drawVerticalLine: false,
+        horizontalInterval: 25,
+        getDrawingHorizontalLine: (_) => FlLine(color: c.border, strokeWidth: 1),
+      ),
+      borderData: FlBorderData(show: false),
+      titlesData: FlTitlesData(
+        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        leftTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 32,
+            interval: 25,
+            getTitlesWidget: (v, _) => Text('${v.toInt()}', style: TextStyle(color: c.textMuted, fontSize: 11)),
           ),
         ),
-        lineBarsData: [
-          LineChartBarData(
-            spots: spots,
-            isCurved: true,
-            color: c.primary,
-            barWidth: 3,
-            dotData: FlDotData(
-              getDotPainter: (a, b, d, e) =>
-                  FlDotCirclePainter(radius: 4, color: c.surface, strokeWidth: 2.5, strokeColor: c.primary),
-            ),
-            belowBarData: BarAreaData(show: true, color: c.primary.withValues(alpha: 0.08)),
+        bottomTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 26,
+            interval: 1,
+            getTitlesWidget: (v, _) {
+              final i = v.toInt();
+              if (i < 0 || i >= labels.length || v != i.toDouble()) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(labels[i], style: TextStyle(color: c.textMuted, fontSize: 11)),
+              );
+            },
           ),
-        ],
-      )),
-    );
+        ),
+      ),
+      lineBarsData: [
+        LineChartBarData(
+          spots: spots,
+          isCurved: true,
+          preventCurveOverShooting: true,
+          color: c.primary,
+          barWidth: 3,
+          dotData: FlDotData(
+            getDotPainter: (a, b, d, e) =>
+                FlDotCirclePainter(radius: 4, color: c.surface, strokeWidth: 2.5, strokeColor: c.primary),
+          ),
+          belowBarData: BarAreaData(show: true, color: c.primary.withValues(alpha: 0.08)),
+        ),
+      ],
+    ));
+    return height == null ? chart : SizedBox(height: height, child: chart);
   }
 }
 
@@ -211,5 +230,56 @@ class EmptyState extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Same top-bar controls on every screen: theme toggle, notifications and the user menu with Sign out.
+class AppBarActions extends StatelessWidget {
+  const AppBarActions({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final auth = context.read<AuthState>();
+    final name = auth.user?.fullName ?? '';
+    final role = auth.user?.role ?? '';
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      const ThemeToggleButton(),
+      IconButton(
+        key: const Key('bell'),
+        tooltip: 'Notifications',
+        icon: const Icon(Icons.notifications_none_rounded),
+        onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notifications are coming soon'))),
+      ),
+      PopupMenuButton<String>(
+        key: const Key('user-menu'),
+        tooltip: 'Account',
+        offset: const Offset(0, 48),
+        onSelected: (v) {
+          if (v == 'out') auth.logout();
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem<String>(
+            enabled: false,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, style: TextStyle(color: c.text, fontWeight: FontWeight.w600)),
+              Text(role, style: TextStyle(color: c.textSecondary, fontSize: 12)),
+            ]),
+          ),
+          const PopupMenuDivider(),
+          const PopupMenuItem<String>(value: 'out', child: Text('Sign out')),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: CircleAvatar(
+            radius: 16,
+            backgroundColor: c.primarySoft,
+            child: Text(name.isEmpty ? '?' : name[0].toUpperCase(),
+                style: TextStyle(color: c.primary, fontWeight: FontWeight.w700, fontSize: 13)),
+          ),
+        ),
+      ),
+      const SizedBox(width: AppSpacing.sm),
+    ]);
   }
 }

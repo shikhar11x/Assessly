@@ -76,9 +76,9 @@ class _StudentHomeState extends State<StudentHome> {
       appBar: AppBar(
         title: const Text('Dashboard'),
         actions: [
-          const ThemeToggleButton(),
+          
           IconButton(tooltip: 'Refresh', onPressed: _reload, icon: const Icon(Icons.refresh_rounded)),
-          IconButton(tooltip: 'Sign out', onPressed: auth.logout, icon: const Icon(Icons.logout_rounded)),
+          const AppBarActions(),
           const SizedBox(width: AppSpacing.sm),
         ],
       ),
@@ -129,6 +129,7 @@ class _StudentHomeState extends State<StudentHome> {
       child: TrendChart(
         values: [for (final t in trend) _n(t['pct']).toDouble()],
         labels: [for (final t in trend) _short('${t['title']}')],
+        tooltips: [for (final t in trend) '${t['title']}'],
         height: 200,
       ),
     );

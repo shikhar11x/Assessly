@@ -49,10 +49,9 @@ class _TeacherHomeState extends State<TeacherHome> {
       appBar: AppBar(
         title: Text(_titles[_page]),
         actions: [
-          const ThemeToggleButton(),
-          IconButton(tooltip: 'Sign out', onPressed: auth.logout, icon: const Icon(Icons.logout_rounded)),
-          const SizedBox(width: AppSpacing.sm),
-        ],
+          
+          const AppBarActions(),
+          ],
       ),
       body: body,
     );

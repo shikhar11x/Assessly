@@ -54,20 +54,35 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
     }
   }
 
-  Widget _selector() => DropdownButton<String?>(
-        key: const Key('class-selector'),
-        value: _batchId,
-        borderRadius: BorderRadius.circular(10),
-        items: [
-          const DropdownMenuItem<String?>(value: null, child: Text('All classes')),
-          for (final b in _classes)
-            DropdownMenuItem<String?>(value: b['id'] as String, child: Text('${b['name']} - ${b['section']}')),
-        ],
-        onChanged: (v) {
-          setState(() => _batchId = v);
-          _load();
-        },
-      );
+  Widget _selector() {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border.all(color: c.border),
+        borderRadius: BorderRadius.circular(AppSpacing.controlRadius),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String?>(
+          key: const Key('class-selector'),
+          value: _batchId,
+          isDense: true,
+          icon: Icon(Icons.expand_more_rounded, color: c.textSecondary),
+          borderRadius: BorderRadius.circular(10),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('All classes')),
+            for (final b in _classes)
+              DropdownMenuItem<String?>(value: b['id'] as String, child: Text('${b['name']} - ${b['section']}')),
+          ],
+          onChanged: (v) {
+            setState(() => _batchId = v);
+            _load();
+          },
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -117,19 +132,20 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
           accent: c.success),
     ];
 
-    final trendCard = SectionCard(
-      title: 'Score trend',
-      subtitle: 'Average score per assessment',
-      child: TrendChart(
-        values: [for (final t in trend) _n(t['avgPct']).toDouble()],
-        labels: [for (final t in trend) _short('${t['title']}')],
-      ),
-    );
+    Widget trendCard(bool fill) => SectionCard(
+          title: 'Score trend',
+          subtitle: 'Average score per assessment (hover a point for details)',
+          fill: fill,
+          child: TrendChart(
+            values: [for (final t in trend) _n(t['avgPct']).toDouble()],
+            labels: [for (final t in trend) _short('${t['title']}')],
+            tooltips: [for (final t in trend) '${t['title']} (${t['submissions']} submissions)'],
+            height: fill ? null : 220,
+          ),
+        );
 
-    final weakCard = SectionCard(
-      title: 'Weak topics',
-      subtitle: 'Lowest accuracy first',
-      child: weak.isEmpty
+    Widget weakCard(bool fill) {
+      final body = weak.isEmpty
           ? const EmptyState(
               title: 'No topic data yet',
               message: 'Add a topic to your questions and collect submissions.',
@@ -141,8 +157,14 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                   value: _n(w['accuracyPct']).toDouble(),
                   color: _n(w['accuracyPct']) < 50 ? c.danger : (_n(w['accuracyPct']) < 70 ? c.warning : c.success),
                 ),
-            ]),
-    );
+            ]);
+      return SectionCard(
+        title: 'Weak topics',
+        subtitle: 'Lowest accuracy first',
+        fill: fill,
+        child: fill ? SingleChildScrollView(child: body) : body,
+      );
+    }
 
     final classCard = SectionCard(
       title: 'Class comparison',
@@ -172,13 +194,17 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
       const SizedBox(height: AppSpacing.gridGap),
       LayoutBuilder(builder: (context, box) {
         if (box.maxWidth >= 900) {
-          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(flex: 3, child: trendCard),
-            const SizedBox(width: AppSpacing.gridGap),
-            Expanded(flex: 2, child: weakCard),
-          ]);
+          // equal height so the two cards line up
+          return SizedBox(
+            height: 400,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(flex: 3, child: trendCard(true)),
+              const SizedBox(width: AppSpacing.gridGap),
+              Expanded(flex: 2, child: weakCard(true)),
+            ]),
+          );
         }
-        return Column(children: [trendCard, const SizedBox(height: AppSpacing.gridGap), weakCard]);
+        return Column(children: [trendCard(false), const SizedBox(height: AppSpacing.gridGap), weakCard(false)]);
       }),
       const SizedBox(height: AppSpacing.gridGap),
       classCard,
